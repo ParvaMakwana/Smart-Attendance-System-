@@ -1,0 +1,200 @@
+sequenceDiagram
+    participant S as Student
+    participant F as Frontend
+    participant AG as API Gateway
+    participant AS as Auth Service
+    participant FRS as Facial Recognition Service
+    participant SS as Session Service
+    participant AR as Attendance Record
+    participant BD as Biometric Data
+    participant CS as Chat Service
+    participant CAS as Chat Analysis Service
+    participant PS as Participation Service
+    participant BE as Badge Engine
+    participant BA as Badge Award
+    participant AE as Analytics Engine
+    participant NS as Notification Service
+    participant DB as Database
+    participant Cache as Cache Manager
+
+    %% Student Login and Authentication
+    Note over S,Cache: Authentication Flow
+    S->>F: Login with credentials
+    F->>AG: POST /auth/login
+    AG->>AS: authenticate(credentials)
+    AS->>DB: validateUser(email, password)
+    DB-->>AS: User data
+    AS->>AS: generateJWT(user)
+    AS-->>AG: AuthResult with token
+    AG-->>F: Authentication response
+    F-->>S: Login successful
+
+    %% Session Initialization
+    Note over S,Cache: Session Setup
+    S->>F: Join session
+    F->>AG: GET /sessions/{sessionId}
+    AG->>SS: getSession(sessionId)
+    SS->>DB: findSession(sessionId)
+    DB-->>SS: Session data
+    SS->>Cache: cacheSession(sessionId, data)
+    SS-->>AG: Session details
+    AG-->>F: Session information
+    F-->>S: Session loaded
+
+    %% Facial Recognition Attendance
+    Note over S,Cache: Attendance Verification
+    S->>F: Start attendance check
+    F->>F: activateCamera()
+    F->>F: captureImage()
+    F->>AG: POST /attendance/verify
+    AG->>FRS: verifyIdentity(imageData, studentId)
+    FRS->>BD: getEncryptedTemplate(studentId)
+    BD->>DB: findBiometricData(studentId)
+    DB-->>BD: Encrypted face template
+    BD->>BD: decrypt(template)
+    BD-->>FRS: Face template
+    FRS->>FRS: compareImages(captured, template)
+    FRS->>FRS: detectLiveness(imageData)
+    FRS-->>AG: VerificationResult
+    
+    alt Verification Successful
+        AG->>AR: create(studentId, sessionId, timestamp)
+        AR->>DB: insertAttendanceRecord(data)
+        DB-->>AR: Record created
+        AR->>Cache: updateSessionAttendance(sessionId)
+        AR-->>AG: Attendance recorded
+        AG-->>F: Verification success
+        F-->>S: Attendance marked
+        
+        %% Trigger badge evaluation
+        AG->>BE: processAttendance(attendanceRecord)
+        BE->>BE: evaluateAttendanceBadges(studentId)
+        BE->>DB: getBadgeCriteria(category: "attendance")
+        DB-->>BE: Badge criteria
+        BE->>BE: checkEligibility(studentId, criteria)
+        
+        alt Badge Earned
+            BE->>BA: create(badgeId, studentId, reason)
+            BA->>DB: insertBadgeAward(data)
+            DB-->>BA: Award created
+            BA-->>BE: Badge awarded
+            BE->>NS: sendBadgeNotification(studentId, badgeId)
+            NS->>NS: formatNotification(template, data)
+            NS-->>BE: Notification sent
+        end
+    else Verification Failed
+        AG-->>F: Verification failed
+        F-->>S: Please try again
+    end
+
+    %% Chat Participation Tracking
+    Note over S,Cache: Chat Participation
+    S->>F: Send chat message
+    F->>AG: POST /chat/message
+    AG->>CS: sendMessage(sessionId, studentId, content)
+    CS->>DB: insertChatMessage(data)
+    DB-->>CS: Message saved
+    CS->>CAS: analyzeMessage(content, context)
+    CAS->>CAS: calculateEngagement(message)
+    CAS->>CAS: detectSentiment(content)
+    CAS->>CAS: extractKeywords(content)
+    CAS-->>CS: Analysis result
+    
+    CS->>PS: createParticipationRecord(data)
+    PS->>DB: insertParticipationRecord(record)
+    DB-->>PS: Record created
+    PS-->>CS: Participation tracked
+    CS-->>AG: Message sent
+    AG-->>F: Message delivered
+    F-->>S: Message posted
+
+    %% Real-time Badge Evaluation
+    PS->>BE: processParticipation(participationRecord)
+    BE->>BE: evaluateEngagementBadges(studentId)
+    BE->>DB: getStudentMetrics(studentId, timeRange)
+    DB-->>BE: Student metrics
+    BE->>BE: calculateEngagementScore(metrics)
+    
+    alt Engagement Threshold Met
+        BE->>BA: create(badgeId, studentId, "High engagement")
+        BA->>DB: insertBadgeAward(data)
+        DB-->>BA: Award created
+        BA->>NS: sendBadgeNotification(studentId, badgeId)
+        NS-->>BA: Notification queued
+    end
+
+    %% Analytics Processing
+    Note over S,Cache: Analytics Generation
+    loop Every 30 seconds
+        AE->>AE: processRealtimeMetrics()
+        AE->>DB: getSessionMetrics(sessionId, lastUpdate)
+        DB-->>AE: Recent metrics
+        AE->>AE: calculateEngagementTrends(metrics)
+        AE->>Cache: updateLiveMetrics(sessionId, trends)
+        AE->>F: broadcastMetrics(sessionId, liveData)
+        F-->>S: Live dashboard update
+    end
+
+    %% Session End and Final Analytics
+    Note over S,Cache: Session Completion
+    S->>F: End session (Educator)
+    F->>AG: POST /sessions/{sessionId}/end
+    AG->>SS: endSession(sessionId)
+    SS->>DB: updateSession(sessionId, status: "ended")
+    DB-->>SS: Session updated
+    
+    SS->>AE: generateSessionSummary(sessionId)
+    AE->>DB: getSessionData(sessionId)
+    DB-->>AE: Complete session data
+    AE->>AE: calculateAttendanceRate(sessionData)
+    AE->>AE: calculateEngagementMetrics(sessionData)
+    AE->>AE: identifyTopParticipants(sessionData)
+    AE-->>SS: Session summary
+    
+    SS->>NS: sendSessionSummary(educatorId, summary)
+    NS-->>SS: Summary sent
+    SS-->>AG: Session ended
+    AG-->>F: Session complete
+    F-->>S: Session ended
+
+    %% Badge Progress Tracking
+    Note over S,Cache: Badge Progress Update
+    S->>F: View badge progress
+    F->>AG: GET /badges/progress/{studentId}
+    AG->>BE: getBadgeProgress(studentId)
+    BE->>DB: getStudentAchievements(studentId)
+    DB-->>BE: Achievement data
+    BE->>DB: getAvailableBadges(courseIds)
+    DB-->>BE: Available badges
+    BE->>BE: calculateProgress(achievements, badges)
+    BE-->>AG: Progress data
+    AG-->>F: Badge progress
+    F-->>S: Progress displayed
+
+    %% Error Handling and Cleanup
+    Note over S,Cache: Error Handling
+    alt Database Error
+        DB-->>AG: Database error
+        AG->>Cache: getCachedData(key)
+        Cache-->>AG: Fallback data
+        AG-->>F: Degraded response
+        F-->>S: Limited functionality notice
+    end
+
+    alt Cache Miss
+        Cache-->>AG: Cache miss
+        AG->>DB: getFreshData(query)
+        DB-->>AG: Fresh data
+        AG->>Cache: updateCache(key, data)
+        AG-->>F: Response with fresh data
+    end
+
+    %% Cleanup and Logout
+    Note over S,Cache: Session Cleanup
+    S->>F: Logout
+    F->>AG: POST /auth/logout
+    AG->>AS: invalidateToken(token)
+    AS->>Cache: removeToken(token)
+    AS-->>AG: Token invalidated
+    AG-->>F: Logout successful
+    F-->>S: Logged out
